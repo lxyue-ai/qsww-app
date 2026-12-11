@@ -265,6 +265,7 @@ table.tb tbody tr:hover{background:var(--blue-xl)}
   .m-head{position:sticky;top:0;z-index:80;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 2px 12px rgba(0,0,0,.07);padding:10px 14px;margin:0 0 14px}
   .main > .card:first-child .btn{flex:1 1 calc(50% - 6px);min-width:0}
   #view-home .row .btn{flex:1 1 calc(50% - 6px);min-width:0}
+  #view-report .upload-row .btn{width:100%;justify-content:center;margin-bottom:2px}
   .bottombar{box-shadow:0 -2px 18px rgba(0,0,0,.08);padding-top:4px}
   .bottombar button{font-size:10px}
   .bottombar button.active{position:relative}
@@ -378,10 +379,12 @@ table.tb tbody tr:hover{background:var(--blue-xl)}
     <section class="view" id="view-report">
       <div class="card">
         <h2><svg class="ic" viewBox="0 0 24 24"><path d="M12 15V3m0 0 4 4m-4-4L8 7M4 21h16"/></svg>监测数据导入，自动填写</h2>
-        <div class="section-note">三种用法：① <b>直接上传当天「进水口 + 排污口」两份监控 Excel</b>（下方两个按钮，系统自动识别、计算并生成上报文字和图片）；② 已导入历史资料的日期，选好日期后直接点「自动填写」；③ 把当天的「日数据提交反馈表」从 Excel 整张复制粘贴到下方。含「校准/维护/故障」等标记的行自动剔除；出水 COD/氨氮/总氮/总磷的平均值和最高值按「去除当日最大值后再计算」的口径生成（剔除瞬时冲高），pH 取逐时有效值平均。</div>
-        <div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
-          <button class="btn sm" onclick="document.getElementById('monInFile').click()">📂 上传进水口表格</button><span id="monInName" class="muted"></span>
-          <button class="btn sm green" onclick="document.getElementById('monOutFile').click()">📂 上传排污口表格</button><span id="monOutName" class="muted"></span>
+        <div class="section-note">三种用法：① <b>手机推荐：点「一次选择两份表格」，在文件列表里同时勾选进水口和排污口</b>（系统按文件内容自动区分，选齐后自动生成上报文字和图片）；电脑端也可分别点下面两个按钮。② 已导入历史资料的日期，选好日期后直接点「自动填写」。③ 把当天的「日数据提交反馈表」从 Excel 整张复制粘贴到下方。数据口径：进水口全部计入；排污口中设备标记为「校准」的测值不计入真实测值（pH 不受影响、全部计入），其余标记按平台原值计入。</div>
+        <div class="row upload-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+          <button class="btn" style="width:100%;justify-content:center" onclick="document.getElementById('monBothFiles').click()">📂 一次选择两份表格（进水口 + 排污口）</button>
+          <input type="file" id="monBothFiles" accept=".xlsx,.xls" multiple style="display:none">
+          <button class="btn sm" onclick="document.getElementById('monInFile').click()">📂 单独选进水口表格</button><span id="monInName" class="muted"></span>
+          <button class="btn sm green" onclick="document.getElementById('monOutFile').click()">📂 单独选排污口表格</button><span id="monOutName" class="muted"></span>
           <input type="file" id="monInFile" accept=".xlsx,.xls" style="display:none">
           <input type="file" id="monOutFile" accept=".xlsx,.xls" style="display:none">
         </div>
@@ -1162,6 +1165,50 @@ function monFileChosen(inp,kind){
   rd.onerror=function(){toast('文件读取失败');};
   rd.readAsArrayBuffer(f);
 }
+/* 手机端一次选两份：按文件内容自动区分进口/出口，不再依赖连点两次文件框 */
+function monBothChosen(inp){
+  var fs=inp.files||[];
+  if(!fs.length)return;
+  var msg=document.getElementById('monUpMsg');
+  msg.textContent='正在读取 '+fs.length+' 份表格…';
+  loadSheetJS().then(function(XLSX){
+    var jobs=[];
+    for(var i=0;i<fs.length;i++){
+      (function(f){
+        jobs.push(new Promise(function(res,rej){
+          var rd=new FileReader();
+          rd.onload=function(){
+            var probe='';
+            try{var wb=XLSX.read(rd.result,{type:'array',raw:true});probe=monPointOf(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null}));}catch(e){}
+            res({name:f.name,buf:rd.result,probe:probe});
+          };
+          rd.onerror=function(){rej(new Error('读取失败：'+f.name));};
+          rd.readAsArrayBuffer(f);
+        }));
+      })(fs[i]);
+    }
+    return Promise.all(jobs);
+  }).then(function(list){
+    var unknown=[];
+    list.forEach(function(o){
+      var slot=(o.probe==='in'||o.probe==='out')?o.probe:'';
+      if(!slot){
+        if(/进口|进水/.test(o.name))slot='in';
+        else if(/出口|排污|出水/.test(o.name))slot='out';
+      }
+      if(slot==='in'){monExcelIn={name:o.name,buf:o.buf};document.getElementById('monInName').textContent='已选：'+o.name;}
+      else if(slot==='out'){monExcelOut={name:o.name,buf:o.buf};document.getElementById('monOutName').textContent='已选：'+o.name;}
+      else unknown.push(o.name);
+    });
+    inp.value='';
+    if(monExcelIn&&monExcelOut){monCompute();}
+    else{
+      var have=[];if(monExcelIn)have.push('进水口');if(monExcelOut)have.push('排污口');
+      msg.textContent='已收到'+(have.length?have.join('、'):'')+'表格，还缺一份；请一次勾选两份，或分别点下方按钮上传。'+(unknown.length?('未能识别：'+unknown.join('、')):'');
+    }
+  }).catch(function(e){msg.textContent='读取失败：'+(e&&e.message||e);});
+}
+document.getElementById('monBothFiles').addEventListener('change',function(){monBothChosen(this);});
 document.getElementById('monInFile').addEventListener('change',function(){monFileChosen(this,'in');});
 document.getElementById('monOutFile').addEventListener('change',function(){monFileChosen(this,'out');});
 
