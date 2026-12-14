@@ -515,7 +515,7 @@ table.tb tbody tr:hover{background:var(--blue-xl)}
 
     <section class="view" id="view-plat">
       <h2><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>平台自动监测数据上报</h2>
-      <div class="section-note">把监控系统导出的「进水口」「排污口」两份 Excel，自动按环保平台模板（<b>自动监测结果导入模板.xls</b>）填充<b>检测日期、流量、工作负荷、水温、检测结果</b>，一键导出可直接上传平台的文件。监测时间严格按模板预设（每 2 小时一个点）。</div>
+      <div class="section-note">把监控系统导出的「进水口」「排污口」Excel 自动按环保平台模板（<b>自动监测结果导入模板.xls</b>）填充<b>检测日期、流量、工作负荷、水温、检测结果</b>，一键导出可直接上传平台的文件。<b>两份可只传其中一份，未上传的那部分留空。</b>监测时间严格按模板预设（每 2 小时一个点）。</div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:6px">
         <div style="flex:1;min-width:240px;border:1px solid var(--border);border-radius:12px;padding:14px;background:#fff">
           <div style="font-weight:600;margin-bottom:6px">① 平台模板（.xls）</div>
@@ -4321,13 +4321,14 @@ function platBlobDownload(blob,name){var url=URL.createObjectURL(blob);var a=doc
 function platGenerate(){
   var msg=document.getElementById('platMsg');
   if(!platTplBuf){msg.textContent='请先在第①步上传平台模板';return;}
-  if(!platInBuf||!platOutBuf){msg.textContent='请先上传进水口和排污口两份数据';return;}
+  if(!platInBuf&&!platOutBuf){msg.textContent='请至少上传「进水口」或「排污口」其中一份数据';return;}
   var date=document.getElementById('platDate').value||todayStr();
   msg.textContent='生成中…';
   loadSheetJS().then(function(XLSX){
     /* 写死列号仅作最后兜底；正常情况 findPlatCols 会按“指标组”自动识别表头。列号均为 0 起始 */
-    var inD=platParse(XLSX,platInBuf,{flow:2,cod:7,nh3:12,tn:17,tp:22});
-    var outD=platParse(XLSX,platOutBuf,{flow:2,cod:12,nh3:18,tn:24,tp:30,temp:36});
+    var inD={},outD={};
+    if(platInBuf)inD=platParse(XLSX,platInBuf,{flow:2,cod:7,nh3:12,tn:17,tp:22});
+    if(platOutBuf)outD=platParse(XLSX,platOutBuf,{flow:2,cod:12,nh3:18,tn:24,tp:30,temp:36});
     if(Object.keys(inD).length===0&&Object.keys(outD).length===0){msg.textContent='两份数据均未解析到小时数据，请检查文件格式（表头需含“监测时间”，时间列格式如 2026-10-30 23~24时）。';return;}
     var inTemp=platInTempArr();
     var tpl=XLSX.read(platTplBuf,{type:'array',raw:true});
@@ -4335,11 +4336,16 @@ function platGenerate(){
     var filled=0,resFilled=0;
     for(var xr=1;xr<=72;xr++){
       var meta=platMeta(xr);var D=meta.pt==='in'?inD:outD;
+      var exRow=xr+1;
+      if(!Object.keys(D).length){
+        /* 该侧未上传或没解析到数据：清掉模板里可能残留的上次填报值，整段真正留空，避免误上传旧数据 */
+        [8,10,11,12,13].forEach(function(c){delete ws[platColL(c)+exRow];});
+        continue;
+      }
       /* 小时容错：优先取该模板时段有“监测结果”的小时，再退而取有流量的小时，避免整行空白 */
       var rec=null,_c=[meta.hour,meta.hour-1,meta.hour+1,meta.hour-2,meta.hour+2],_i;
       for(_i=0;_i<_c.length;_i++){var _r=D[_c[_i]];if(_r&&_r[meta.proj]!=null){rec=_r;break;}}
       if(!rec){for(_i=0;_i<_c.length;_i++){var _r2=D[_c[_i]];if(_r2&&_r2.flow!=null){rec=_r2;break;}}}
-      var exRow=xr+1;
       ws[platColL(8)+exRow]={t:'s',v:date};
       if(rec){
         if(rec.flow!=null){platSetNum(ws,exRow,10,Math.round(rec.flow*1000)/1000);platSetNum(ws,exRow,11,Math.round(rec.flow/625*100*100)/100);}
@@ -4351,13 +4357,18 @@ function platGenerate(){
     }
     var out=XLSX.write(tpl,{bookType:'xls',type:'array'});
     platBlobDownload(new Blob([out],{type:'application/vnd.ms-excel'}),'自动监测结果导入_'+date+'.xls');
-    var w=[]; if(Object.keys(inD).length===0)w.push('进水口无数据'); if(Object.keys(outD).length===0)w.push('排污口无数据');
+    var w=[];
+    if(!platInBuf)w.push('进水口未上传（该侧 24 行留空）');
+    else if(Object.keys(inD).length===0)w.push('进水口无数据（该侧留空）');
+    if(!platOutBuf)w.push('排污口未上传（该侧 48 行留空）');
+    else if(Object.keys(outD).length===0)w.push('排污口无数据（该侧留空）');
     var abnAll={};
     [inD._abn,outD._abn].forEach(function(o){if(!o)return;Object.keys(o).forEach(function(k){abnAll[k]=(abnAll[k]||0)+o[k];});});
     var abnStr=Object.keys(abnAll).map(function(k){return k+' '+abnAll[k]+' 条';}).join('、');
     msg.textContent='已生成并下载：模板 72 行中有数据 '+filled+' 行，监测结果已填 '+resFilled+' 行。'
-      +(abnStr?('其中设备标记为「'+abnStr+'」的时段已按平台原值填入（不再剔除）。'):'')
-      +(w.length?('⚠ '+w.join('、')+'，请核对文件表头。'):'上传前请随机抽几行核对。');
+      +(w.length?('（'+w.join('；')+'）'):'')
+      +(abnStr?('设备标记为「'+abnStr+'」的时段已按平台原值填入。'):'')
+      +'上传前请随机抽几行核对。';
   }).catch(function(e){msg.textContent='生成失败：'+(e&&e.message||e);});
 }
 function renderPlat(){
