@@ -3151,8 +3151,8 @@ function renderSched(ym,mode){
     var T={i:0,o:0,cl:0,ch:0,ca:0,po:0,ho:0,n:0};
     list.forEach(function(r){T.i+=r.i;T.o+=r.o;T.cl+=r.cl;T.ch+=r.ch;T.ca+=r.ca;T.po+=r.po;T.ho+=r.ho;T.n+=r.n;});
     var h='<h2 style="margin-bottom:10px">'+pn+' 运行调度表（按台账数据自动计算 · 逐月汇总）</h2>';
-    h+='<div class="section-note">进/出水量取自水量台账，药剂量、泥饼量、用电量、脱泥机运行时间取自生产量统计，加氯量 = 进水量 × 7 / 1000。</div>';
-    if(!T.n)h+='<div class="muted">该期间暂无数据，请先在「台账中心」录入水量 / 生产量台账。</div>';
+    h+='<div class="section-note">进/出水量取水量台账；药剂量取药剂台账当日 PAM；泥饼量取污泥台账当日板框+待机；脱泥机运行时间 = 泥饼量 ÷ 1.6 × 4；用电量 = 运行时间 × 16.46；加氯量 = 进水量 × 7 / 1000。</div>';
+    if(!T.n)h+='<div class="muted">该期间暂无数据，请先在「台账中心」录入水量 / 药剂 / 污泥台账。</div>';
     else{
       h+='<div class="tbwrap"><table class="tb"><thead><tr><th>月份</th><th>进水量合计(m³)</th><th>出水量合计(m³)</th><th>加氯量合计(kg)</th><th>药剂量合计(kg)</th><th>泥饼量合计(T)</th><th>用电量合计(kW·h)</th><th>脱泥机运行合计(h)</th><th>有数据天数</th></tr></thead><tbody>';
       list.forEach(function(r){
@@ -3167,20 +3167,14 @@ function renderSched(ym,mode){
   }
   var daysInMonth=new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate();
   var h='<h2 style="margin-bottom:10px">'+periodName('month',ym)+' 运行调度表（按台账数据自动计算）</h2>';
-  h+='<div class="section-note">进/出水量取自水量台账，药剂量、泥饼量、用电量、脱泥机运行时间取自生产量统计，加氯量 = 进水量 × 7 / 1000。</div>';
+  h+='<div class="section-note">进/出水量取水量台账；药剂量取药剂台账当日 PAM；泥饼量取污泥台账当日板框+待机；脱泥机运行时间 = 泥饼量 ÷ 1.6 × 4；用电量 = 运行时间 × 16.46；加氯量 = 进水量 × 7 / 1000。</div>';
   h+='<div class="tbwrap"><table class="tb"><thead><tr><th>日期</th><th>进水量(m³)</th><th>出水量(m³)</th><th>加氯量(kg)</th><th>药剂量(kg)</th><th>泥饼量(T)</th><th>用电量(kW·h)</th><th>脱泥机运行(h)</th></tr></thead><tbody>';
   var T={i:0,o:0,cl:0,ch:0,ca:0,po:0,ho:0};
-  for(var d=1;d<=daysInMonth;d++){
-    var ds=ym+'-'+String(d).padStart(2,'0');
-    var w=DB.ledgers.water.find(function(r){return r.date===ds;});
-    var p=DB.ledgers.production.find(function(r){return r.date===ds;});
-    var inQ=w?num(w.inflow):(p?num(p.inflow):null);
-    var outQ=w?num(w.outflow):(p?num(p.outflow):null);
-    var cl=inQ!=null?Math.round(inQ*7/1000*1000)/1000:null;
-    var ch=p?num(p.chem):null,ca=p?num(p.cake):null,po=p?num(p.power):null,ho=p?num(p.hours):null;
-    if(inQ!=null)T.i+=inQ;if(outQ!=null)T.o+=outQ;if(cl!=null)T.cl+=cl;if(ch!=null)T.ch+=ch;if(ca!=null)T.ca+=ca;if(po!=null)T.po+=po;if(ho!=null)T.ho+=ho;
-    h+='<tr><td>'+d+'</td><td>'+fv(inQ)+'</td><td>'+fv(outQ)+'</td><td>'+fv(cl)+'</td><td>'+fv(ch)+'</td><td>'+fv(ca)+'</td><td>'+fv(po)+'</td><td>'+fv(ho)+'</td></tr>';
-  }
+  schedRows(ym).forEach(function(r){
+    if(r.inQ!=null)T.i+=r.inQ;if(r.outQ!=null)T.o+=r.outQ;if(r.cl!=null)T.cl+=r.cl;
+    if(r.ch!=null)T.ch+=r.ch;if(r.ca!=null)T.ca+=r.ca;if(r.po!=null)T.po+=r.po;if(r.ho!=null)T.ho+=r.ho;
+    h+='<tr><td>'+r.d+'</td><td>'+fv(r.inQ)+'</td><td>'+fv(r.outQ)+'</td><td>'+fv(r.cl)+'</td><td>'+fv(r.ch)+'</td><td>'+fv(r.ca)+'</td><td>'+fv(r.po)+'</td><td>'+fv(r.ho)+'</td></tr>';
+  });
   h+='<tr style="font-weight:700;background:var(--blue-xl)"><td>合计</td><td>'+fmt(T.i)+'</td><td>'+fmt(T.o)+'</td><td>'+fmt(Math.round(T.cl*1000)/1000)+'</td><td>'+fmt(T.ch)+'</td><td>'+fmt(T.ca)+'</td><td>'+fmt(T.po)+'</td><td>'+fmt(T.ho)+'</td></tr>';
   h+='</tbody></table></div>';
   h+='<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="exportSchedCSV(\'month\',\''+ym+'\')"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>导出 CSV</button><button class="btn ghost" onclick="exportSchedDoc(\''+ym+'\')"><svg class="ic" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>导出 Word（可打印盖章）</button></div>';
@@ -3194,9 +3188,17 @@ function schedRows(ym){
     var ds=ym+'-'+String(d).padStart(2,'0');
     var w=DB.ledgers.water.find(function(r){return r.date===ds;});
     var p=DB.ledgers.production.find(function(r){return r.date===ds;});
+    var c=DB.ledgers.chemical.find(function(r){return r.date===ds;});
+    var sg=DB.ledgers.sludge.find(function(r){return r.date===ds;});
     var inQ=w?num(w.inflow):(p?num(p.inflow):null);
+    /* 药剂量 = 药剂台账当日 PAM；泥饼量 = 污泥台账当日板框 + 待机 */
+    var ch=(c&&c.pam!=null&&c.pam!=='')?num(c.pam):null;
+    var ca=sg?sludgeProdVal(sg):null;
+    /* 板框待机脱泥机运行时间(h) = 泥饼量 ÷ 1.6 × 4；用电量 = 运行时间 × 16.46 */
+    var ho=ca!=null?Math.round(ca/1.6*4*1000)/1000:null;
+    var po=ho!=null?Math.round(ho*16.46*1000)/1000:null;
     rows.push({d:d,inQ:inQ,outQ:w?num(w.outflow):(p?num(p.outflow):null),cl:inQ!=null?Math.round(inQ*7/1000*1000)/1000:null,
-      ch:p?num(p.chem):null,ca:p?num(p.cake):null,po:p?num(p.power):null,ho:p?num(p.hours):null});
+      ch:ch,ca:ca,po:po,ho:ho});
   }
   return rows;
 }
